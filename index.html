@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html class="scroll-smooth" lang="en">
+<head>
+    <meta charset="utf-8"/>
+    <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+    <title>TravelMate AI | Exploration Redefined</title>
+    
+    <!-- Tailwind CSS v3 via CDN with custom plugins -->
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    
+    <!-- Google Fonts & Material Icons -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet"/>
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+    
+    <!-- Local Custom Premium Stylesheets -->
+    <link rel="stylesheet" href="css/custom.css"/>
+
+    <!-- Firebase SDK Compat -->
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+
+    <!-- Firebase Initialization -->
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyBrO2igfnBNOa3NwFS_KjEGK4VgQn-6B2I",
+            authDomain: "platform-84720.firebaseapp.com",
+            projectId: "platform-84720",
+            storageBucket: "platform-84720.firebasestorage.app",
+            messagingSenderId: "1042994344969",
+            appId: "1:1042994344969:web:c532d0be0b7d978b9e34d8",
+            measurementId: "G-Q89DPYW6XR"
+        };
+        
+        const isLocalFile = window.location.protocol === 'file:';
+        const isFirebaseMissing = typeof firebase === 'undefined';
+        
+        if (!isLocalFile && !isFirebaseMissing) {
+            // Initialize real Firebase
+            firebase.initializeApp(firebaseConfig);
+            window.auth = firebase.auth();
+            window.db = firebase.firestore();
+            // Enable persistence
+            window.auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL)
+                .catch(err => console.error("Error setting persistence:", err));
+        } else {
+            console.warn("Using Local Mock Firebase (Offline/File-safe mode) because " + 
+                         (isLocalFile ? "app is running via file:// protocol." : "Firebase SDK did not load."));
+            
+            // Define a global mock firebase namespace
+            window.firebase = {
+                apps: ['mock-app'],
+                initializeApp: () => {},
+                auth: function() { return window.auth; },
+                firestore: function() { return window.db; }
+            };
+            
+            window.firebase.firestore = function() { return window.db; };
+            window.firebase.firestore.FieldValue = {
+                serverTimestamp: () => new Date().toISOString()
+            };
+            
+            // Mock Auth Object
+            const mockAuth = {
+                currentUser: null,
+                authStateListeners: [],
+                
+                onAuthStateChanged: function(callback) {
+                    this.authStateListeners.push(callback);
+                    // Fire callback asynchronously so listeners are registered first
+                    setTimeout(() => callback(this.currentUser), 0);
+                    return () => {
+                        this.authStateListeners = this.authStateListeners.filter(cb => cb !== callback);
+                    };
+                },
+                
+                _triggerAuthStateChanged: function() {
+                    this.authStateListeners.forEach(cb => {
+                        try { cb(this.currentUser); } catch(e) { console.error(e); }
+                    });
+                },
+                
+                setPersistence: function() {
+                    return Promise.resolve();
+                },
+                
+                createUserWithEmailAndPassword: function(email, password) {
+                    return new Promise((resolve, reject) => {
+                        setTimeout(() => {
+                            const users = JSON.parse(localStorage.getItem('tm_mock_users') || '{}');
+                            if (users[email]) {
+                                reject({ code: 'auth/email-already-in-use', message: 'Email already in use.' });
+                                return;
+                            }
+                            
+                            const uid = 'mock_uid_' + Math.random().toString(36).substr(2, 9);
+                            const newUser = {
+                                uid: uid,
+                                email: email,
+                                displayName: '',
+                                createdAt: new Date().toISOString()
+                            };
+                            
+                            users[email] = { ...newUser, password: password };
+                            localStorage.setItem('tm_mock_users', JSON.stringify(users));
+                            
+                            const loggedInUser = {
+                                uid: uid,
+                                email: email,
+                                displayName: '',
+                                updateProfile: function(profile) {
+                                    return new Promise((res) => {
+                                        setTimeout(() => {
+                                            this.displayName = profile.displayName || '';
+                                            const users = JSON.parse(localStorage.getItem('tm_mock_users') || '{}');
+                                            if (users[email]) {
+                                                users[email].displayName = this.displayName;
+                                                localStorage.setItem('tm_mock_users', JSON.stringify(users));
+                                            }
+                                            localStorage.setItem('tm_mock_current_user', JSON.stringify({
+                                                uid: this.uid,
+                                                email: this.email,
+                                                displayName: this.displayName
+                                            }));
+                                            mockAuth._triggerAuthStateChanged();
+                                            res();
+                                        }, 100);
+                                    });
+                                }
+                            };
+                            
+                            this.currentUser = loggedInUser;
+                            localStorage.setItem('tm_mock_current_user', JSON.stringify({
+                                uid: loggedInUser.uid,
+                                email: loggedInUser.email,
+                                displayName: loggedInUser.displayName
+                            }));
+                            
+                            this._triggerAuthStateChanged();
+                            resolve({ user: loggedInUser });
+                        }, 400);
+                    });
+                },
+                
+                signInWithEmailAndPassword: function(email, password) {
+                    return new Promise((resolve, reject) => {
+                        setTimeout(() => {
+                            const users = JSON.parse(localStorage.getItem('tm_mock_users') || '{}');
+                            const userRecord = users[email];
+                            
+                            if (!userRecord || userRecord.password !== password) {
+                                reject({ code: 'auth/wrong-password', message: 'Invalid email or password.' });
+                                return;
+                            }
+                            
+                            const loggedInUser = {
+                                uid: userRecord.uid,
+                                email: email,
+                                displayName: userRecord.displayName || '',
+                                updateProfile: function(profile) {
+                                    return new Promise((res) => {
+                                        setTimeout(() => {
+                                            this.displayName = profile.displayName || '';
+                                            const users = JSON.parse(localStorage.getItem('tm_mock_users') || '{}');
+                                            if (users[email]) {
+                                                users[email].displayName = this.displayName;
+                                                localStorage.setItem('tm_mock_users', JSON.stringify(users));
+                                            }
+                                            localStorage.setItem('tm_mock_current_user', JSON.stringify({
+                                                uid: this.uid,
+                                                email: this.email,
+                                                displayName: this.displayName
+                                            }));
+                                            mockAuth._triggerAuthStateChanged();
+                                            res();
+                                        }, 100);
+                                    });
+                                }
+                            };
+                            
+                            this.currentUser = loggedInUser;
+                            localStorage.setItem('tm_mock_current_user', JSON.stringify({
+                                uid: loggedInUser.uid,
+                                email: loggedInUser.email,
+                                displayName: loggedInUser.displayName
+                            }));
+                            
+                            this._triggerAuthStateChanged();
+                            resolve({ user: loggedInUser });
+                        }, 400);
+                    });
+                },
+                
+                signOut: function() {
+                    return new Promise((resolve) => {
+                        setTimeout(() => {
+                            this.currentUser = null;
+                            localStorage.removeItem('tm_mock_current_user');
+                            this._triggerAuthStateChanged();
+                            resolve();
+                        }, 150);
+                    });
+                }
+            };
+            
+            // Restore session
+            const savedCurrentUser = localStorage.getItem('tm_mock_current_user');
+            if (savedCurrentUser) {
+                const parsed = JSON.parse(savedCurrentUser);
+                mockAuth.currentUser = {
+                    uid: parsed.uid,
+                    email: parsed.email,
+                    displayName: parsed.displayName || '',
+                    updateProfile: function(profile) {
+                        return new Promise((res) => {
+                            setTimeout(() => {
+                                this.displayName = profile.displayName || '';
+                                const users = JSON.parse(localStorage.getItem('tm_mock_users') || '{}');
+                                if (users[parsed.email]) {
+                                    users[parsed.email].displayName = this.displayName;
+                                    localStorage.setItem('tm_mock_users', JSON.stringify(users));
+                                }
+                                localStorage.setItem('tm_mock_current_user', JSON.stringify({
+                                    uid: this.uid,
+                                    email: this.email,
+                                    displayName: this.displayName
+                                }));
+                                mockAuth._triggerAuthStateChanged();
+                                res();
+                            }, 100);
+                        });
+                    }
+                };
+            }
+            
+            window.auth = mockAuth;
+            
+            // Mock Firestore DB
+            const mockDb = {
+                collection: function(colName) {
+                    return {
+                        doc: function(docId) {
+                            return {
+                                collection: function(subColName) {
+                                    return {
+                                        orderBy: function() { return this; },
+                                        get: function() {
+                                            return new Promise((resolve) => {
+                                                setTimeout(() => {
+                                                    const itineraries = JSON.parse(localStorage.getItem('tm_saved_itineraries') || '[]');
+                                                    const querySnapshot = {
+                                                        forEach: function(callback) {
+                                                            itineraries.forEach(item => {
+                                                                callback({
+                                                                    id: item.id || 'mock_doc_' + Math.random().toString(36).substr(2, 9),
+                                                                    data: () => item
+                                                                });
+                                                            });
+                                                        }
+                                                    };
+                                                    resolve(querySnapshot);
+                                                }, 150);
+                                            });
+                                        },
+                                        add: function(data) {
+                                            return new Promise((resolve) => {
+                                                setTimeout(() => {
+                                                    const itineraries = JSON.parse(localStorage.getItem('tm_saved_itineraries') || '[]');
+                                                    const newId = 'mock_doc_' + Math.random().toString(36).substr(2, 9);
+                                                    const newItem = { id: newId, ...data, savedAt: new Date().toISOString() };
+                                                    itineraries.unshift(newItem);
+                                                    localStorage.setItem('tm_saved_itineraries', JSON.stringify(itineraries));
+                                                    resolve({ id: newId });
+                                                }, 150);
+                                            });
+                                        },
+                                        doc: function(id) {
+                                            return {
+                                                delete: function() {
+                                                    return new Promise((resolve) => {
+                                                        setTimeout(() => {
+                                                            let itineraries = JSON.parse(localStorage.getItem('tm_saved_itineraries') || '[]');
+                                                            itineraries = itineraries.filter(item => item.id !== id);
+                                                            localStorage.setItem('tm_saved_itineraries', JSON.stringify(itineraries));
+                                                            resolve();
+                                                        }, 150);
+                                                    });
+                                                }
+                                            };
+                                        }
+                                    };
+                                }
+                            };
+                        },
+                        add: function(data) {
+                            return new Promise((resolve) => {
+                                setTimeout(() => {
+                                    if (colName === 'contacts') {
+                                        const contacts = JSON.parse(localStorage.getItem('tm_contact_messages') || '[]');
+                                        contacts.push({
+                                            id: 'mock_contact_' + Math.random().toString(36).substr(2, 9),
+                                            ...data,
+                                            createdAt: new Date().toISOString()
+                                        });
+                                        localStorage.setItem('tm_contact_messages', JSON.stringify(contacts));
+                                    }
+                                    resolve({ id: 'mock_add_id' });
+                                }, 150);
+                            });
+                        }
+                    };
+                }
+            };
+            
+            window.db = mockDb;
+        }
+    </script>
+    
+    <!-- Tailwind Custom Configuration -->
+    <script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "outline": "#727785",
+                        "inverse-on-surface": "#f1f1f1",
+                        "on-error": "#ffffff",
+                        "background": "#f9f9f9",
+                        "secondary-fixed": "#d9e2ff",
+                        "tertiary-fixed-dim": "#ffba26",
+                        "on-tertiary-container": "#fff5e9",
+                        "on-background": "#1a1c1c",
+                        "on-tertiary-fixed": "#271900",
+                        "glass-fill": "rgba(255, 255, 255, 0.7)",
+                        "surface-dim": "#dadada",
+                        "on-primary-fixed-variant": "#004494",
+                        "tertiary": "#755200",
+                        "teal-accent": "#008080",
+                        "sky-blue": "#E3F2FD",
+                        "surface": "#f9f9f9",
+                        "secondary-container": "#8aacfe",
+                        "surface-tint": "#005ac1",
+                        "on-secondary-fixed": "#001945",
+                        "surface-bright": "#f9f9f9",
+                        "on-primary": "#ffffff",
+                        "error-container": "#ffdad6",
+                        "on-tertiary": "#ffffff",
+                        "surface-container-high": "#e8e8e8",
+                        "secondary": "#375ca8",
+                        "primary-container": "#006ce4",
+                        "on-tertiary-fixed-variant": "#5e4100",
+                        "primary": "#0054b5",
+                        "on-secondary": "#ffffff",
+                        "tertiary-fixed": "#ffdea9",
+                        "surface-container-lowest": "#ffffff",
+                        "tertiary-container": "#946900",
+                        "glass-border": "rgba(255, 255, 255, 0.3)",
+                        "surface-container": "#eeeeee",
+                        "on-error-container": "#93000a",
+                        "surface-container-highest": "#e2e2e2",
+                        "primary-fixed-dim": "#adc6ff",
+                        "on-secondary-fixed-variant": "#1a438e",
+                        "surface-variant": "#e2e2e2",
+                        "on-primary-container": "#f4f5ff",
+                        "secondary-fixed-dim": "#b0c6ff",
+                        "primary-fixed": "#d8e2ff",
+                        "on-primary-fixed": "#001a41",
+                        "surface-container-low": "#f3f3f3",
+                        "on-surface-variant": "#414754",
+                        "error": "#ba1a1a",
+                        "on-secondary-container": "#113e89",
+                        "inverse-primary": "#adc6ff",
+                        "on-surface": "#1a1c1c",
+                        "outline-variant": "#c1c6d6",
+                        "sunset-orange": "#FF5733",
+                        "inverse-surface": "#2f3131"
+                    },
+                    borderRadius: {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    spacing: {
+                        "base-unit": "8px",
+                        "container-max": "1280px",
+                        "gutter": "24px",
+                        "margin-desktop": "40px",
+                        "margin-mobile": "16px"
+                    },
+                    fontFamily: {
+                        "body-md": ["Inter"],
+                        "display-lg": ["Inter"],
+                        "headline-md": ["Inter"],
+                        "label-sm": ["Inter"],
+                        "body-lg": ["Inter"]
+                    },
+                    fontSize: {
+                        "body-md": ["16px", {"lineHeight": "24px", "fontWeight": "400"}],
+                        "display-lg": ["48px", {"lineHeight": "56px", "letterSpacing": "-0.02em", "fontWeight": "700"}],
+                        "headline-md": ["24px", {"lineHeight": "32px", "fontWeight": "600"}],
+                        "label-sm": ["12px", {"lineHeight": "16px", "letterSpacing": "0.05em", "fontWeight": "600"}],
+                        "body-lg": ["18px", {"lineHeight": "28px", "fontWeight": "400"}]
+                    }
+                },
+            },
+        }
+    </script>
+</head>
+<body class="bg-background dark:bg-neutral-950 text-on-background dark:text-gray-100 font-body-md selection:bg-primary-fixed selection:text-on-primary-fixed overflow-x-hidden transition-colors duration-300">
+
+    <!-- TOP NAVIGATION BAR -->
+    <header class="bg-glass-fill dark:bg-neutral-900/70 full-width top-0 sticky backdrop-blur-md shadow-sm border-b border-glass-border z-50 transition-all duration-300">
+        <nav class="flex justify-between items-center w-full px-margin-mobile md:px-margin-desktop py-4 max-w-container-max mx-auto">
+            <a class="text-headline-md font-headline-md font-bold text-primary dark:text-primary-fixed-dim hover:opacity-90" href="#hero">TravelMate AI</a>
+            <div class="hidden md:flex items-center gap-8">
+                <a class="text-on-surface-variant dark:text-gray-300 hover:text-primary dark:hover:text-primary-fixed-dim transition-colors text-body-md font-body-md" href="#destinations">Destinations</a>
+                <a class="text-on-surface-variant dark:text-gray-300 hover:text-primary dark:hover:text-primary-fixed-dim transition-colors text-body-md font-body-md" href="#planner">Planner</a>
+                <a class="text-on-surface-variant dark:text-gray-300 hover:text-primary dark:hover:text-primary-fixed-dim transition-colors text-body-md font-body-md" href="#packages">Packages</a>
+                <a class="text-on-surface-variant dark:text-gray-300 hover:text-primary dark:hover:text-primary-fixed-dim transition-colors text-body-md font-body-md" href="#map-section">Global Activity</a>
+                <a class="text-on-surface-variant dark:text-gray-300 hover:text-primary dark:hover:text-primary-fixed-dim transition-colors text-body-md font-body-md" href="#app">App</a>
+            </div>
+            <div class="flex items-center gap-4">
+                <button class="material-symbols-outlined text-on-surface-variant dark:text-gray-300 hover:bg-glass-fill/50 dark:hover:bg-neutral-800/50 p-2 rounded-full transition-all" data-icon="dark_mode">dark_mode</button>
+                <button id="nav-login-btn" class="hidden md:block text-on-surface-variant dark:text-gray-300 font-bold text-label-sm hover:text-primary dark:hover:text-primary-fixed-dim px-4 transition-colors">Login</button>
+                <button id="nav-signup-btn" class="primary-gradient text-white px-6 py-2.5 rounded-full font-bold text-label-sm hover:scale-95 active:scale-90 transition-transform shadow-lg shadow-primary/20 hover-glow">Sign Up</button>
+            </div>
+        </nav>
+    </header>
+
+    <main>
+        <!-- HERO SECTION -->
+        <section id="hero" class="relative min-h-[921px] flex items-center justify-center overflow-hidden">
+            <div class="absolute inset-0 z-0">
+                <img class="w-full h-full object-cover" alt="A breathtaking panoramic view of the Swiss Alps at sunrise, reflecting in a crystal-clear lake." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBXNeIMs7AATtbXIt7UmE2nQlZhZm-XhKnbeaGID1nbbPIYY3RIQjDixdduRQ--epqgVpkC50MG3a83yU6omGzYwPH2qKWaNFgXghJAcm5MiT6AIoTeGSjux1NCpNH79W6qZlZp-GLlgudE7OyLTsmFUvPGo4U75Mmlux-hZhiUwVYvgwdusoMi0iQON8XLzNlyx_gy01-HQFwWIKrLNZuA6dRT9N8pUySaGyxNuPES-yBpO46xs5V46qTMeSIG9X7_0cKP-SCxzsg"/>
+                <div class="absolute inset-0 bg-gradient-to-b from-transparent via-background/40 to-background dark:via-neutral-950/40 dark:to-neutral-950"></div>
+            </div>
+            <div class="relative z-10 text-center px-margin-mobile max-w-4xl mx-auto space-y-6">
+                <div class="inline-flex items-center gap-2 bg-glass-fill dark:bg-neutral-900/80 border border-glass-border px-4 py-2 rounded-full mb-4 animate-bounce">
+                    <span class="material-symbols-outlined text-sunset-orange" data-icon="auto_awesome">auto_awesome</span>
+                    <span class="text-label-sm font-label-sm text-on-surface-variant dark:text-gray-300 uppercase tracking-widest">Next-Gen Travel Planning</span>
+                </div>
+                <h1 class="text-display-lg-mobile md:text-display-lg font-display-lg text-on-surface dark:text-white leading-tight">
+                    Plan Your <span class="text-primary dark:text-primary-fixed-dim italic">Dream Trip</span> with AI
+                </h1>
+                <p class="text-body-lg font-body-lg text-on-surface-variant dark:text-gray-300 max-w-2xl mx-auto">
+                    Smart travel planning, personalized itineraries, budget tracking, and destination discovery in one place.
+                </p>
+                <div class="flex flex-col sm:flex-row items-center justify-center gap-4 pt-4">
+                    <a href="#planner" class="w-full sm:w-auto primary-gradient text-white px-8 py-4 rounded-full font-bold text-body-md hover-glow transition-all flex items-center justify-center gap-2">
+                        Start Planning <span class="material-symbols-outlined" data-icon="arrow_forward">arrow_forward</span>
+                    </a>
+                    <a href="#destinations" class="w-full sm:w-auto glass-card text-primary dark:text-primary-fixed-dim px-8 py-4 rounded-full font-bold text-body-md border border-primary/20 hover:bg-white/80 dark:hover:bg-neutral-800/80 transition-all flex justify-center">
+                        Explore Destinations
+                    </a>
+                </div>
+                
+                <!-- Floating Icons Container -->
+                <div class="absolute -bottom-20 left-1/2 -translate-x-1/2 w-full max-w-3xl hidden lg:flex justify-between items-center px-10">
+                    <div class="glass-card p-4 rounded-2xl animate-pulse shadow-xl flex flex-col items-center gap-2 w-24">
+                        <span class="material-symbols-outlined text-primary text-3xl" data-icon="flight">flight</span>
+                        <span class="text-label-sm font-semibold text-on-surface dark:text-white">Flights</span>
+                    </div>
+                    <div class="glass-card p-4 rounded-2xl animate-pulse shadow-xl flex flex-col items-center gap-2 w-24" style="animation-delay: 0.5s;">
+                        <span class="material-symbols-outlined text-teal-accent text-3xl" data-icon="hotel">hotel</span>
+                        <span class="text-label-sm font-semibold text-on-surface dark:text-white">Hotels</span>
+                    </div>
+                    <div class="glass-card p-4 rounded-2xl animate-pulse shadow-xl flex flex-col items-center gap-2 w-24" style="animation-delay: 1s;">
+                        <span class="material-symbols-outlined text-sunset-orange text-3xl" data-icon="map">map</span>
+                        <span class="text-label-sm font-semibold text-on-surface dark:text-white">Maps</span>
+                    </div>
+                    <div class="glass-card p-4 rounded-2xl animate-pulse shadow-xl flex flex-col items-center gap-2 w-24" style="animation-delay: 1.5s;">
+                        <span class="material-symbols-outlined text-secondary dark:text-secondary-fixed text-3xl" data-icon="restaurant">restaurant</span>
+                        <span class="text-label-sm font-semibold text-on-surface dark:text-white">Food</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- AI TRIP PLANNER SECTION -->
+        <section class="py-24 px-margin-mobile md:px-margin-desktop max-w-container-max mx-auto" id="planner">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
+                <div class="space-y-8">
+                    <div class="inline-block px-4 py-1 rounded-full bg-secondary-container dark:bg-neutral-800 text-on-secondary-container dark:text-primary-fixed-dim font-bold text-label-sm uppercase">AI Engine</div>
+                    <h2 class="text-headline-md font-headline-md text-on-surface dark:text-white">Tell us your vibes, let TravelMate handle the <span class="text-primary dark:text-primary-fixed-dim">logistics.</span></h2>
+                    
+                    <!-- Trip Planner Form Wrapper -->
+                    <div class="glass-card p-8 rounded-3xl shadow-2xl border border-glass-border space-y-6">
+                        <form class="space-y-6" onsubmit="event.preventDefault();">
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                <div class="space-y-2">
+                                    <label class="text-label-sm font-label-sm text-on-surface-variant dark:text-gray-300 block">Destination</label>
+                                    <div class="relative">
+                                        <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline" data-icon="location_on">location_on</span>
+                                        <input class="w-full bg-white/50 dark:bg-neutral-850 border-none rounded-xl py-3 pl-10 focus:ring-2 focus:ring-primary/20 dark:text-white transition-all outline-none" placeholder="Where to? (e.g. Bali, Swiss)" type="text" required/>
+                                    </div>
+                                </div>
+                                <div class="space-y-2">
+                                    <label class="text-label-sm font-label-sm text-on-surface-variant dark:text-gray-300 block">Budget ($)</label>
+                                    <div class="relative">
+                                        <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline" data-icon="payments">payments</span>
+                                        <input class="w-full bg-white/50 dark:bg-neutral-850 border-none rounded-xl py-3 pl-10 focus:ring-2 focus:ring-primary/20 dark:text-white transition-all outline-none" placeholder="Max budget" type="number"/>
+                                    </div>
+                                </div>
+                                <div class="space-y-2 col-span-1 md:col-span-2">
+                                    <label class="duration-label text-label-sm font-label-sm text-on-surface-variant dark:text-gray-300 block">Duration</label>
+                                    <input class="w-full h-2 bg-secondary-container dark:bg-neutral-800 rounded-lg appearance-none cursor-pointer accent-primary" max="30" min="1" value="5" type="range"/>
+                                </div>
+                                <div class="space-y-2 col-span-1 md:col-span-2">
+                                    <label class="text-label-sm font-label-sm text-on-surface-variant dark:text-gray-300 block">Travel Type</label>
+                                    <select class="w-full bg-white/50 dark:bg-neutral-850 border-none rounded-xl py-3 px-4 focus:ring-2 focus:ring-primary/20 dark:bg-neutral-900 dark:text-white transition-all outline-none">
+                                        <option>Solo</option>
+                                        <option>Couple</option>
+                                        <option>Family</option>
+                                        <option>Friends</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <button type="submit" class="w-full primary-gradient text-white py-4 rounded-xl font-bold hover:shadow-xl transition-all flex justify-center items-center gap-2 hover-glow">
+                                <span class="material-symbols-outlined" data-icon="bolt">bolt</span> Generate Trip Itinerary
+                            </button>
+                        </form>
+                    </div>
+                </div>
+                
+                <!-- Itinerary Preview Container -->
+                <div class="relative">
+                    <!-- Default State: Bali preview card -->
+                    <div class="glass-card p-6 rounded-3xl shadow-2xl border-2 border-primary/10 rotate-2 hover:rotate-0 transition-transform duration-500">
+                        <div class="flex justify-between items-center mb-6">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
+                                    <span class="material-symbols-outlined text-primary" data-icon="auto_awesome">auto_awesome</span>
+                                </div>
+                                <div>
+                                    <h4 class="font-bold text-on-surface dark:text-white">5-Day Bali Getaway</h4>
+                                    <p class="text-label-sm text-on-surface-variant dark:text-gray-300">Solo • Moderate Budget</p>
+                                </div>
+                            </div>
+                            <span class="bg-teal-accent/10 text-teal-accent px-3 py-1 rounded-full text-label-sm font-bold">98% Match</span>
+                        </div>
+                        <div class="space-y-4">
+                            <div class="flex gap-4 border-l-2 border-primary/20 pl-4 relative">
+                                <div class="w-2 h-2 rounded-full bg-primary absolute -left-[5px] top-2"></div>
+                                <div class="flex-1">
+                                    <p class="text-label-sm font-bold text-primary dark:text-primary-fixed-dim">Day 1: Arrival & Ubud Zen</p>
+                                    <p class="text-body-md text-on-surface-variant dark:text-gray-300">Sunset yoga at The Yoga Barn followed by dinner at Locavore.</p>
+                                </div>
+                            </div>
+                            <div class="flex gap-4 border-l-2 border-primary/20 pl-4 relative">
+                                <div class="w-2 h-2 rounded-full bg-outline absolute -left-[5px] top-2"></div>
+                                <div class="flex-1">
+                                    <p class="text-label-sm font-bold text-on-surface dark:text-white">Day 2: Temple Tours & Terraces</p>
+                                    <p class="text-body-md text-on-surface-variant dark:text-gray-300">Early morning visit to Tirta Empul. Afternoon at Tegalalang Rice Terrace.</p>
+                                </div>
+                            </div>
+                            <img class="w-full h-32 object-cover rounded-xl mt-4" alt="Tegalalang Rice Terraces in Bali" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAJEnZ9_IPuryvulcMQqqWyWigmCsBnH8vnmRkCHE6Lcma4oe2SKUNOjpKkpt00Y9Ke2NWMisOskjNrNmiMEHxO0vi3OwEgJIq7xEyp_PMLk5blAKKmZsn-Cv8S2TS_ablj8VSq9CO0DdvDg9MQF7kY4QtxdR0KUIcLfwDiD67n9_IwKn29Y_uXfITS1CqPA5OE0yNRQRBM1NCedcqO4bcR75FuCnHpWByKcrtDQIOTiQ8M5lKOAEybzzaacnq2rBDBoTWyiil0OvA"/>
+                        </div>
+                    </div>
+                    <!-- Decorative element -->
+                    <div class="absolute -top-10 -right-10 w-32 h-32 bg-sunset-orange/20 blur-3xl rounded-full"></div>
+                    <div class="absolute -bottom-10 -left-10 w-40 h-40 bg-teal-accent/20 blur-3xl rounded-full"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- POPULAR DESTINATIONS -->
+        <section class="py-24 bg-surface-container-low dark:bg-neutral-900/30 overflow-hidden transition-colors" id="destinations">
+            <div class="px-margin-mobile md:px-margin-desktop max-w-container-max mx-auto space-y-12">
+                <div class="flex justify-between items-end">
+                    <div class="space-y-2">
+                        <h2 class="text-headline-md font-headline-md text-on-surface dark:text-white">Trending Destinations</h2>
+                        <p class="text-on-surface-variant dark:text-gray-300">Handpicked by our AI based on millions of traveler reviews.</p>
+                    </div>
+                    <div class="flex gap-2">
+                        <button class="prev-btn chevron_left w-12 h-12 rounded-full border border-outline/20 flex items-center justify-center bg-white dark:bg-neutral-800 text-on-surface dark:text-white hover:bg-primary dark:hover:bg-primary-fixed-dim hover:text-white transition-all shadow-sm">
+                            <span class="material-symbols-outlined" data-icon="chevron_left">chevron_left</span>
+                        </button>
+                        <button class="next-btn chevron_right w-12 h-12 rounded-full border border-outline/20 flex items-center justify-center bg-white dark:bg-neutral-800 text-on-surface dark:text-white hover:bg-primary dark:hover:bg-primary-fixed-dim hover:text-white transition-all shadow-sm">
+                            <span class="material-symbols-outlined" data-icon="chevron_right">chevron_right</span>
+                        </button>
+                    </div>
+                </div>
+                
+                <!-- Destination Carousel -->
+                <div class="flex gap-gutter overflow-x-auto pb-8 snap-x no-scrollbar">
+                    
+                    <!-- Destination Card: Bali -->
+                    <div class="min-w-[300px] md:min-w-[380px] snap-start group cursor-pointer">
+                        <div class="relative h-[480px] rounded-[2rem] overflow-hidden shadow-lg border border-glass-border">
+                            <img class="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700" alt="Sleek infinity pool overlooking ocean in Bali" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAvC3c7EMu-YjVEOmufogWmSEcl52xktH5bfWXvSBJtMIwJNYb8aWHxuIeUkkbIFl6Bq-Gvdzv6VTf6qsMNympZd5ac0PBSJ7lgHZpP3Eo6Lw4OE57Afl52y83NTjjhbhJJfj3YuGaKIWAeQPupOv_YI4MjOpLqsg3vxOlKaqMMHBXWhnhwBD8do1WGXqY_j4jAPYbcZjbabo-GS9EOwAOH65SwMAVMsnEqGxjBzVkKlMVk2Wppnl8b0mHsQF5DEYh3aeOEObyDvmg"/>
+                            <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent"></div>
+                            <div class="absolute bottom-0 left-0 p-8 w-full space-y-2">
+                                <div class="flex justify-between items-center">
+                                    <h3 class="text-white text-headline-md font-bold">Bali, Indonesia</h3>
+                                    <div class="flex items-center gap-1 text-sunset-orange">
+                                        <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">star</span>
+                                        <span class="text-white font-bold">4.9</span>
+                                    </div>
+                                </div>
+                                <div class="flex justify-between items-center text-white/80">
+                                    <span class="flex items-center gap-1 text-label-sm uppercase tracking-wide"><span class="material-symbols-outlined text-[16px]" data-icon="payments">payments</span> Budget: $1,200+</span>
+                                    <div class="bg-white/20 backdrop-blur-md p-2 rounded-full hover:bg-white text-white hover:text-primary transition-colors">
+                                        <span class="material-symbols-outlined" data-icon="arrow_outward">arrow_outward</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Destination Card: Switzerland -->
+                    <div class="min-w-[300px] md:min-w-[380px] snap-start group cursor-pointer">
+                        <div class="relative h-[480px] rounded-[2rem] overflow-hidden shadow-lg border border-glass-border">
+                            <img class="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700" alt="Beautiful wooden chalet in Zermatt" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBA5GdIXHoNZkdzUdInYAQ4LgXkMOhlHIYkQNBrPCAaSwTc-jF7w3YPJeYnEkoTCuc1KdRqFw1KzXXCJsppA-yP9JWWxCPehyeoMPRR5OAXImmje-hIeMcSbckXDM1lKR1wCwNTUcnGdp6k1EK42rLS_LqCx81TnZeokyyVAtgHc31qWIH9gR_KRX8j_NUz-qkGt5oumnTAvp7jN64mjG22MyWnKOLNVttzuZgqANlUpdZYRurOTjkOL98q-Njn4D0nbx2eTa4BXxc"/>
+                            <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent"></div>
+                            <div class="absolute bottom-0 left-0 p-8 w-full space-y-2">
+                                <div class="flex justify-between items-center">
+                                    <h3 class="text-white text-headline-md font-bold">Zermatt, Switzerland</h3>
+                                    <div class="flex items-center gap-1 text-sunset-orange">
+                                        <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">star</span>
+                                        <span class="text-white font-bold">4.8</span>
+                                    </div>
+                                </div>
+                                <div class="flex justify-between items-center text-white/80">
+                                    <span class="flex items-center gap-1 text-label-sm uppercase tracking-wide"><span class="material-symbols-outlined text-[16px]" data-icon="payments">payments</span> Budget: $2,500+</span>
+                                    <div class="bg-white/20 backdrop-blur-md p-2 rounded-full hover:bg-white text-white hover:text-primary transition-colors">
+                                        <span class="material-symbols-outlined" data-icon="arrow_outward">arrow_outward</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Destination Card: Maldives -->
+                    <div class="min-w-[300px] md:min-w-[380px] snap-start group cursor-pointer">
+                        <div class="relative h-[480px] rounded-[2rem] overflow-hidden shadow-lg border border-glass-border">
+                            <img class="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700" alt="Beautiful aerial overwater villas in Maldives" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDuOxpheCNNTctYLXJT7PXy-QS3Z7SHh1RKMkBQ61-JJgSdi7CyFo2JFfp2OMzNnSExrTabLaEcmAH7QNAIZ3UAo78khniYqs2H2G4QMau6Wuxo5sAd3jvhtOFmLAkdtq1GwS50GPJWdCVrxkeLgN9fRdFUHlMRfkyEKUp8LhDGBjaiQNjfp4bgSgZLcoy9s5e6w7OfbpdkppewHOJbyF2J0ErRUxAqaEk-HMdz9yciP1jkHeeMshYaMCx1uugKkzSSWqZ6BHMwoHg"/>
+                            <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent"></div>
+                            <div class="absolute bottom-0 left-0 p-8 w-full space-y-2">
+                                <div class="flex justify-between items-center">
+                                    <h3 class="text-white text-headline-md font-bold">Malé, Maldives</h3>
+                                    <div class="flex items-center gap-1 text-sunset-orange">
+                                        <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">star</span>
+                                        <span class="text-white font-bold">5.0</span>
+                                    </div>
+                                </div>
+                                <div class="flex justify-between items-center text-white/80">
+                                    <span class="flex items-center gap-1 text-label-sm uppercase tracking-wide"><span class="material-symbols-outlined text-[16px]" data-icon="payments">payments</span> Budget: $3,000+</span>
+                                    <div class="bg-white/20 backdrop-blur-md p-2 rounded-full hover:bg-white text-white hover:text-primary transition-colors">
+                                        <span class="material-symbols-outlined" data-icon="arrow_outward">arrow_outward</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- WHY CHOOSE US - ICON BENTO GRID -->
+        <section class="py-24 px-margin-mobile md:px-margin-desktop max-w-container-max mx-auto">
+            <div class="text-center space-y-4 mb-16">
+                <h2 class="text-display-lg-mobile md:text-display-lg font-display-lg text-on-surface dark:text-white">The Smarter Way to Travel</h2>
+                <p class="text-body-lg text-on-surface-variant dark:text-gray-300">Technology meets wanderlust for a seamless journey.</p>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-gutter">
+                <div class="glass-card p-10 rounded-[2.5rem] space-y-4 hover:translate-y-[-8px] transition-all duration-300 shadow-md">
+                    <div class="w-14 h-14 rounded-2xl bg-primary/10 flex items-center justify-center text-primary dark:text-primary-fixed-dim">
+                        <span class="material-symbols-outlined text-3xl" data-icon="smart_toy">smart_toy</span>
+                    </div>
+                    <h3 class="text-headline-md font-bold text-on-surface dark:text-white">AI Smart Planning</h3>
+                    <p class="text-on-surface-variant dark:text-gray-300">Personalized itineraries generated in seconds based on your unique interests.</p>
+                </div>
+                <div class="glass-card p-10 rounded-[2.5rem] space-y-4 border-teal-accent/20 hover:translate-y-[-8px] transition-all duration-300 shadow-md">
+                    <div class="w-14 h-14 rounded-2xl bg-teal-accent/10 flex items-center justify-center text-teal-accent">
+                        <span class="material-symbols-outlined text-3xl" data-icon="monitoring">monitoring</span>
+                    </div>
+                    <h3 class="text-headline-md font-bold text-on-surface dark:text-white">Budget Optimization</h3>
+                    <p class="text-on-surface-variant dark:text-gray-300">Real-time expense tracking and suggestions to save up to 30% on bookings.</p>
+                </div>
+                <div class="glass-card p-10 rounded-[2.5rem] space-y-4 border-sunset-orange/20 hover:translate-y-[-8px] transition-all duration-300 shadow-md">
+                    <div class="w-14 h-14 rounded-2xl bg-sunset-orange/10 flex items-center justify-center text-sunset-orange">
+                        <span class="material-symbols-outlined text-3xl" data-icon="cloud">cloud</span>
+                    </div>
+                    <h3 class="text-headline-md font-bold text-on-surface dark:text-white">Live Updates</h3>
+                    <p class="text-on-surface-variant dark:text-gray-300">Instant weather alerts, flight changes, and route redirections at your fingertips.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- TRAVEL PACKAGES -->
+        <section class="py-24 mesh-gradient" id="packages">
+            <div class="px-margin-mobile md:px-margin-desktop max-w-container-max mx-auto">
+                <div class="text-center mb-16">
+                    <h2 class="text-headline-md font-headline-md text-on-surface dark:text-white">Choose Your Experience</h2>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-gutter items-stretch">
+                    
+                    <!-- Basic -->
+                    <div class="glass-card p-8 rounded-[2.5rem] border-glass-border space-y-8 flex flex-col justify-between shadow-lg">
+                        <div class="space-y-6">
+                            <div class="space-y-2">
+                                <span class="text-label-sm font-bold text-on-surface-variant dark:text-gray-300 uppercase">The Explorer</span>
+                                <h3 class="text-display-lg-mobile font-bold text-on-surface dark:text-white">Basic</h3>
+                            </div>
+                            <p class="text-display-lg font-bold text-primary dark:text-primary-fixed-dim">$0<span class="text-body-md text-on-surface-variant font-normal">/mo</span></p>
+                            <ul class="space-y-4">
+                                <li class="flex items-center gap-3 text-on-surface dark:text-gray-100"><span class="material-symbols-outlined text-teal-accent" data-icon="check_circle">check_circle</span>AI Itinerary Generator</li>
+                                <li class="flex items-center gap-3 text-on-surface dark:text-gray-100"><span class="material-symbols-outlined text-teal-accent" data-icon="check_circle">check_circle</span>Basic Budget Tracker</li>
+                                <li class="flex items-center gap-3 text-outline/50"><span class="material-symbols-outlined" data-icon="cancel">cancel</span>Priority Support</li>
+                            </ul>
+                        </div>
+                        <button class="w-full py-4 mt-8 rounded-xl font-bold border-2 border-primary/20 text-primary dark:text-primary-fixed-dim hover:bg-primary/5 transition-all outline-none">Get Started</button>
+                    </div>
+                    
+                    <!-- Premium -->
+                    <div class="glass-card p-8 rounded-[2.5rem] border-primary/30 relative scale-105 shadow-2xl space-y-8 flex flex-col justify-between z-10">
+                        <div class="absolute -top-4 left-1/2 -translate-x-1/2 primary-gradient text-white px-4 py-1 rounded-full text-label-sm font-bold shadow-sm uppercase tracking-widest">MOST POPULAR</div>
+                        <div class="space-y-6">
+                            <div class="space-y-2">
+                                <span class="text-label-sm font-bold text-primary dark:text-primary-fixed-dim uppercase">The Jetsetter</span>
+                                <h3 class="text-display-lg-mobile font-bold text-on-surface dark:text-white">Premium</h3>
+                            </div>
+                            <p class="text-display-lg font-bold text-primary dark:text-primary-fixed-dim">$19<span class="text-body-md text-on-surface-variant font-normal">/mo</span></p>
+                            <ul class="space-y-4">
+                                <li class="flex items-center gap-3 text-on-surface dark:text-gray-100"><span class="material-symbols-outlined text-teal-accent" data-icon="check_circle">check_circle</span>Unlimited AI Planning</li>
+                                <li class="flex items-center gap-3 text-on-surface dark:text-gray-100"><span class="material-symbols-outlined text-teal-accent" data-icon="check_circle">check_circle</span>Exclusive Hotel Deals</li>
+                                <li class="flex items-center gap-3 text-on-surface dark:text-gray-100"><span class="material-symbols-outlined text-teal-accent" data-icon="check_circle">check_circle</span>Offline Maps & Guides</li>
+                            </ul>
+                        </div>
+                        <button class="w-full py-4 mt-8 rounded-xl font-bold primary-gradient text-white hover-glow shadow-lg transition-all outline-none">Upgrade Now</button>
+                    </div>
+                    
+                    <!-- Luxury -->
+                    <div class="glass-card p-8 rounded-[2.5rem] border-glass-border space-y-8 flex flex-col justify-between shadow-lg">
+                        <div class="space-y-6">
+                            <div class="space-y-2">
+                                <span class="text-label-sm font-bold text-on-surface-variant dark:text-gray-300 uppercase">The Connoisseur</span>
+                                <h3 class="text-display-lg-mobile font-bold text-on-surface dark:text-white">Luxury</h3>
+                            </div>
+                            <p class="text-display-lg font-bold text-primary dark:text-primary-fixed-dim">$49<span class="text-body-md text-on-surface-variant font-normal">/mo</span></p>
+                            <ul class="space-y-4">
+                                <li class="flex items-center gap-3 text-on-surface dark:text-gray-100"><span class="material-symbols-outlined text-teal-accent" data-icon="check_circle">check_circle</span>24/7 AI Personal Agent</li>
+                                <li class="flex items-center gap-3 text-on-surface dark:text-gray-100"><span class="material-symbols-outlined text-teal-accent" data-icon="check_circle">check_circle</span>VIP Lounge Access</li>
+                                <li class="flex items-center gap-3 text-on-surface dark:text-gray-100"><span class="material-symbols-outlined text-teal-accent" data-icon="check_circle">check_circle</span>Private Concierge Tours</li>
+                            </ul>
+                        </div>
+                        <button class="w-full py-4 mt-8 rounded-xl font-bold border-2 border-primary/20 text-primary dark:text-primary-fixed-dim hover:bg-primary/5 transition-all outline-none">Go Elite</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- INTERACTIVE MAP SECTION -->
+        <section class="py-24 px-margin-mobile md:px-margin-desktop max-w-container-max mx-auto text-center space-y-12" id="map-section">
+            <h2 class="text-headline-md font-headline-md text-on-surface dark:text-white">Your Global Adventure Map</h2>
+            <p class="text-body-lg text-on-surface-variant dark:text-gray-300 max-w-2xl mx-auto -mt-6">Click any glowing ping on the map to explore active traveler trends in real-time!</p>
+            <div class="relative w-full aspect-[21/9] rounded-[3rem] overflow-hidden shadow-2xl border-4 border-white/50 dark:border-neutral-900 bg-sky-blue/20">
+                <!-- Using a conceptual placeholder for a map interface -->
+                <div class="absolute inset-0">
+                    <img class="w-full h-full object-cover opacity-60 dark:opacity-40" data-location="World" alt="Minimalist World Map illustration" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBJYQu6r5Pr3fQKXMgHo7M737pam62-by2fCnXlaCv3ZqlIXheuKHNeI7kW4op4lUw5koc_1vc-tC0C5KR0OC3zJJAD60eWn4GppP6YgtUWBkUEPXdGlHRlkEXvwInV8PRqhD8tP9MU0pHYuYE30Jp7Ed6aU7kRVx5jIedncb1XaEiB-4jiKC3CHI4fwq5VeARTxgeWLdhFyQgildRV0gO7gHTUWsEA-XtUzmKMK8McxVaCj93WFedvbvX8Jid2Az8TgW6VSoZ2bWQ"/>
+                </div>
+                
+                <!-- Pins are loaded dynamically via app.js -->
+                
+                <!-- Bottom Stat Display -->
+                <div class="absolute bottom-8 left-1/2 -translate-x-1/2 glass-card px-8 py-4 rounded-2xl flex gap-12 items-center shadow-lg border border-glass-border">
+                    <div class="text-left">
+                        <p class="text-label-sm text-on-surface-variant dark:text-gray-300 uppercase font-bold">Current Routes</p>
+                        <p class="text-headline-md font-bold text-on-surface dark:text-white">1,240+</p>
+                    </div>
+                    <div class="text-left border-l border-outline/20 pl-12">
+                        <p class="text-label-sm text-on-surface-variant dark:text-gray-300 uppercase font-bold">Active Travelers</p>
+                        <p class="text-headline-md font-bold text-teal-accent animate-pulse">9,892</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- MOBILE APP PROMO -->
+        <section class="py-24 bg-primary dark:bg-neutral-900 rounded-[4rem] mx-margin-mobile my-24 overflow-hidden relative shadow-2xl" id="app">
+            <div class="absolute top-0 right-0 w-1/2 h-full bg-white/5 blur-3xl rounded-full translate-x-1/4 -translate-y-1/4"></div>
+            <div class="px-8 md:px-24 flex flex-col lg:flex-row items-center gap-16 relative z-10">
+                <div class="flex-1 text-white space-y-8">
+                    <h2 class="text-display-lg font-bold">Your AI Travel Mate, in your pocket.</h2>
+                    <p class="text-body-lg text-white/80">Get the full experience on the go. Offline itineraries, real-time translations, and instant support wherever you are.</p>
+                    <div class="flex flex-wrap gap-4">
+                        <button class="bg-black text-white px-8 py-3 rounded-xl flex items-center gap-3 border border-white/20 hover:scale-105 transition-all shadow-md">
+                            <span class="material-symbols-outlined text-4xl" data-icon="apple">apple</span>
+                            <div class="text-left">
+                                <p class="text-[10px] uppercase font-bold">Download on the</p>
+                                <p class="font-bold text-lg leading-tight">App Store</p>
+                            </div>
+                        </button>
+                        <button class="bg-black text-white px-8 py-3 rounded-xl flex items-center gap-3 border border-white/20 hover:scale-105 transition-all shadow-md">
+                            <span class="material-symbols-outlined text-4xl" data-icon="play_arrow">play_arrow</span>
+                            <div class="text-left">
+                                <p class="text-[10px] uppercase font-bold">Get it on</p>
+                                <p class="font-bold text-lg leading-tight">Google Play</p>
+                            </div>
+                        </button>
+                    </div>
+                </div>
+                <div class="flex-1 flex justify-center">
+                    <div class="relative w-[280px] h-[580px] bg-black rounded-[3rem] border-[8px] border-black shadow-2xl overflow-hidden ring-4 ring-white/10">
+                        <img class="w-full h-full object-cover" alt="Smartphone mockup with AI TravelMate app UI" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAgHMvn9TIi7iifYLfxtoBrG7YV3XqrNe-0UvwkmVh-oM1of1ZNG8LZZhZQTTF0BlRgaBFVPV-5-PkHk6HxZfYovu1vAUwFPl_l0xnS9rGvoSKyFeADAgPwZNCgNvo6wVvXufqWXqGN9_DFUsAc-ULRJGI2ACY0Z1Mvr74U63_R2Vy_1Fom6CzlQGfx1kur0TpQ5oFLilULgyoPTwQSKI1HdjxcLmilet1k-rLF8SSgnjdOjPmjcjp83-NYKSUnX6WGuvph08I3BNc"/>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- CONTACT SECTION -->
+        <section class="py-24 px-margin-mobile md:px-margin-desktop max-w-container-max mx-auto" id="contact">
+            <div class="glass-card p-8 md:p-12 rounded-[3rem] grid grid-cols-1 lg:grid-cols-2 gap-16 shadow-2xl">
+                <div class="space-y-8">
+                    <h2 class="text-display-lg-mobile md:text-display-lg font-display-lg text-on-surface dark:text-white">Let's Talk Travel.</h2>
+                    <p class="text-body-lg text-on-surface-variant dark:text-gray-300">Have questions about our AI planner or corporate packages? Reach out to our team.</p>
+                    <div class="space-y-4">
+                        <div class="flex items-center gap-4 text-on-surface dark:text-gray-100">
+                            <span class="material-symbols-outlined text-primary dark:text-primary-fixed-dim" data-icon="mail">mail</span>
+                            <span class="text-body-md font-bold">hello@travelmate.ai</span>
+                        </div>
+                        <div class="flex items-center gap-4 text-on-surface dark:text-gray-100">
+                            <span class="material-symbols-outlined text-primary dark:text-primary-fixed-dim" data-icon="call">call</span>
+                            <span class="text-body-md font-bold">+1 (800) TRAVEL-AI</span>
+                        </div>
+                    </div>
+                    <div class="flex gap-4">
+                        <a class="w-12 h-12 rounded-full border border-outline/20 flex items-center justify-center bg-white dark:bg-neutral-800 text-on-surface dark:text-white hover:bg-primary dark:hover:bg-primary-fixed-dim hover:text-white transition-all shadow-sm" href="#"><span class="material-symbols-outlined" data-icon="public">public</span></a>
+                        <a class="w-12 h-12 rounded-full border border-outline/20 flex items-center justify-center bg-white dark:bg-neutral-800 text-on-surface dark:text-white hover:bg-primary dark:hover:bg-primary-fixed-dim hover:text-white transition-all shadow-sm" href="#"><span class="material-symbols-outlined" data-icon="photo_camera">photo_camera</span></a>
+                        <a class="w-12 h-12 rounded-full border border-outline/20 flex items-center justify-center bg-white dark:bg-neutral-800 text-on-surface dark:text-white hover:bg-primary dark:hover:bg-primary-fixed-dim hover:text-white transition-all shadow-sm" href="#"><span class="material-symbols-outlined" data-icon="alternate_email">alternate_email</span></a>
+                    </div>
+                </div>
+                <form class="space-y-6" id="contact-form">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <input id="contact-name" class="w-full bg-white/50 dark:bg-neutral-850 border-none rounded-2xl py-4 px-6 focus:ring-2 focus:ring-primary/20 dark:text-white transition-all outline-none" placeholder="Full Name" type="text" required/>
+                        <input id="contact-email" class="w-full bg-white/50 dark:bg-neutral-850 border-none rounded-2xl py-4 px-6 focus:ring-2 focus:ring-primary/20 dark:text-white transition-all outline-none" placeholder="Email Address" type="email" required/>
+                    </div>
+                    <textarea id="contact-message" class="w-full bg-white/50 dark:bg-neutral-850 border-none rounded-2xl py-4 px-6 focus:ring-2 focus:ring-primary/20 dark:text-white transition-all outline-none" placeholder="Your Message" rows="4" required></textarea>
+                    <button id="contact-submit-btn" class="w-full primary-gradient text-white py-4 rounded-2xl font-bold hover-glow transition-all outline-none">Send Message</button>
+                </form>
+            </div>
+        </section>
+    </main>
+
+    <!-- FOOTER -->
+    <footer class="bg-surface-container dark:bg-neutral-900 border-t border-glass-border">
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-gutter px-margin-mobile md:px-margin-desktop py-12 max-w-container-max mx-auto">
+            <div class="space-y-6">
+                <a class="text-headline-md font-headline-md font-bold text-primary dark:text-primary-fixed-dim hover:opacity-90" href="#hero">TravelMate AI</a>
+                <p class="text-body-md font-body-md text-on-surface-variant dark:text-gray-300">Redefining exploration through intelligent planning and seamless experiences.</p>
+            </div>
+            <div class="space-y-4">
+                <h4 class="font-bold text-on-surface dark:text-white">Explore</h4>
+                <nav class="flex flex-col gap-2">
+                    <a class="text-label-sm font-label-sm text-on-surface-variant dark:text-gray-300 hover:text-primary dark:hover:text-primary-fixed-dim transition-all" href="#destinations">Destinations</a>
+                    <a class="text-label-sm font-label-sm text-on-surface-variant dark:text-gray-300 hover:text-primary dark:hover:text-primary-fixed-dim transition-all" href="#planner">Planner Tool</a>
+                    <a class="text-label-sm font-label-sm text-on-surface-variant dark:text-gray-300 hover:text-primary dark:hover:text-primary-fixed-dim transition-all" href="#packages">Pricing & Packages</a>
+                </nav>
+            </div>
+            <div class="space-y-4">
+                <h4 class="font-bold text-on-surface dark:text-white">Company</h4>
+                <nav class="flex flex-col gap-2">
+                    <a class="text-label-sm font-label-sm text-on-surface-variant dark:text-gray-300 hover:text-primary dark:hover:text-primary-fixed-dim transition-all" href="#">About Us</a>
+                    <a class="text-label-sm font-label-sm text-on-surface-variant dark:text-gray-300 hover:text-primary dark:hover:text-primary-fixed-dim transition-all" href="#">Partners</a>
+                    <a class="text-label-sm font-label-sm text-on-surface-variant dark:text-gray-300 hover:text-primary dark:hover:text-primary-fixed-dim transition-all" href="#">Privacy Policy</a>
+                </nav>
+            </div>
+            <div class="space-y-6">
+                <h4 class="font-bold text-on-surface dark:text-white">Stay Inspired</h4>
+                <form class="flex gap-2" onsubmit="event.preventDefault(); alert('Newsletter subscribed successfully!'); this.reset();">
+                    <input class="bg-white/50 dark:bg-neutral-800 border-none rounded-xl py-2 px-4 focus:ring-2 focus:ring-primary/20 dark:text-white w-full outline-none" placeholder="Email" type="email" required/>
+                    <button type="submit" class="bg-primary dark:bg-primary-fixed-dim text-white p-2 rounded-xl hover:opacity-90 transition-all flex items-center justify-center shrink-0">
+                        <span class="material-symbols-outlined" data-icon="send">send</span>
+                    </button>
+                </form>
+                <p class="text-label-sm text-on-surface-variant dark:text-gray-300">© 2026 TravelMate AI. Exploration redefined.</p>
+            </div>
+        </div>
+    </footer>
+
+    <!-- AI CHATBOT FLOAT BUTTON -->
+    <button id="chat-toggle-btn" class="chat-toggle-btn fixed bottom-8 right-8 w-16 h-16 primary-gradient rounded-full shadow-2xl flex items-center justify-center text-white hover:scale-110 active:scale-95 transition-all z-[100] group animate-pulse-glow" aria-label="Ask AI Concierge">
+        <span class="material-symbols-outlined text-3xl group-hover:rotate-12 transition-transform" data-icon="smart_toy">smart_toy</span>
+        <div class="absolute -top-12 right-0 bg-white dark:bg-neutral-800 text-on-surface dark:text-white px-4 py-2 rounded-xl text-label-sm font-bold shadow-lg opacity-0 group-hover:opacity-100 transition-all pointer-events-none whitespace-nowrap border border-glass-border">
+            Ask AI Concierge
+        </div>
+    </button>
+
+    <!-- Local Custom JS Core Files -->
+    <script src="js/planner.js" defer></script>
+    <script src="js/chat.js" defer></script>
+    <script src="js/app.js" defer></script>
+
+</body>
+</html>
